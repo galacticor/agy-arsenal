@@ -32,7 +32,7 @@ GEMINI_MD_PATH = CONFIG_DIR / "GEMINI.md"
 
 SKILLS_SRC_ROOT = REPO_ROOT / "skills"
 SKILLS_DST_ROOT = CONFIG_DIR / "skills"
-SKILL_NAMES = ["apex-think", "apex-exec", "apex-architect", "apex-orchestrate"]
+SKILL_NAMES = ["apex-think", "apex-exec", "apex-architect", "apex-orchestrate", "karpathy-guidelines"]
 LEGACY_SKILL_NAMES = ["argon-flash", "argon-architect", "argon-architect-mode"]
 
 HOOK_KEY = "argon-reasoning-booster"

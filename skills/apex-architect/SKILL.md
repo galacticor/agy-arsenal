@@ -25,7 +25,7 @@ Use `/apex-architect` for complex, multi-file, or high-blast-radius tasks requir
    - **Pre-Handoff Gate**: If `CONFIDENCE < 0.70` or $\ge 4$ coupled subsystems exhibit conflicting invariants, **ABORT Stage 2** and escalate to `/agentspace-advisor` (Carbon).
 3. **Synthesize `<implementation_manifest>`**:
    - **Root Cause & Red-Team Findings**: Exact causal mechanism + prompt/math/domain traps falsified.
-   - **Exact File, Symbol & Line Contracts**: Target paths, function signatures, and unambiguous surgical diff specs.
+   - **Exact File, Symbol & Line Contracts**: Target paths, function signatures, and unambiguous surgical diff specs. Keep the design minimal (`karpathy-guidelines`): no speculative configurability or single-use abstractions, and every changed line must trace directly to the request.
    - **Invariants & Adversarial Guardrails**: Explicit pre/post conditions and 3 concrete edge cases to preserve.
    - **Deterministic Verification Suite**: Exact commands (`pytest -q --tb=short`, `python3 -m py_compile`, `office_view_hook.py --summary-only`).
 
