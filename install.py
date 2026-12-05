@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Cross-Platform Installer & Manager for `agy-arsenal` (Argon-4 Reasoning Mode for Gemini Flash).
+Cross-Platform Installer & Manager for `agy-arsenal` (Apex Rigor & Multi-Agent Skills).
 
-Works on macOS, Linux, and Windows.
+Works seamlessly on macOS, Linux, and Windows.
 Safely merges:
-  1. `hooks/argon_reasoning_hook.py` -> `~/.gemini/config/argon_reasoning_hook.py` + `~/.gemini/config/hooks.json`
-  2. `rules/GEMINI.argon-flash.md`   -> `~/.gemini/config/GEMINI.md` (via idempotent HTML marker comments)
-  3. `skills/apex-*`                 -> `~/.gemini/config/skills/apex-{think,exec,architect,orchestrate}/`
+  1. `hooks/apex_reasoning_hook.py` -> `~/.gemini/config/apex_reasoning_hook.py` + `~/.gemini/config/hooks.json`
+  2. `rules/GEMINI.apex.md`         -> `~/.gemini/config/GEMINI.md` (via idempotent HTML marker comments)
+  3. `skills/*`                     -> `~/.gemini/config/skills/{apex-*,karpathy-guidelines}/`
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -23,46 +24,53 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = Path.home() / ".gemini" / "config"
 
-HOOK_SCRIPT_SRC = REPO_ROOT / "hooks" / "argon_reasoning_hook.py"
-HOOK_SCRIPT_DST = CONFIG_DIR / "argon_reasoning_hook.py"
+HOOK_SCRIPT_NAME = "apex_reasoning_hook.py"
+HOOK_SCRIPT_SRC = REPO_ROOT / "hooks" / HOOK_SCRIPT_NAME
+HOOK_SCRIPT_DST = CONFIG_DIR / HOOK_SCRIPT_NAME
 HOOKS_JSON_PATH = CONFIG_DIR / "hooks.json"
 
-RULES_SRC = REPO_ROOT / "rules" / "GEMINI.argon-flash.md"
+RULES_SRC = REPO_ROOT / "rules" / "GEMINI.apex.md"
 GEMINI_MD_PATH = CONFIG_DIR / "GEMINI.md"
 
 SKILLS_SRC_ROOT = REPO_ROOT / "skills"
 SKILLS_DST_ROOT = CONFIG_DIR / "skills"
 SKILL_NAMES = ["apex-think", "apex-exec", "apex-architect", "apex-orchestrate", "karpathy-guidelines"]
-LEGACY_SKILL_NAMES = ["argon-flash", "argon-architect", "argon-architect-mode"]
 
-HOOK_KEY = "argon-reasoning-booster"
-BEGIN_MARKER = "<!-- BEGIN AGY-ARSENAL: ARGON-FLASH -->"
-END_MARKER = "<!-- END AGY-ARSENAL: ARGON-FLASH -->"
+HOOK_KEY = "apex-reasoning-booster"
+BEGIN_MARKER = "<!-- BEGIN AGY-ARSENAL: APEX -->"
+END_MARKER = "<!-- END AGY-ARSENAL: APEX -->"
+MARKER_BLOCK_RE = re.compile(
+    r"<!-- BEGIN AGY-ARSENAL:[^>]+-->[\s\S]*?<!-- END AGY-ARSENAL:[^>]+-->",
+    re.MULTILINE,
+)
 
 
 def resolve_python_cmd() -> str:
-    """Return a reliable Python 3 command path for the current OS."""
-    if platform.system() == "Darwin" and Path("/opt/homebrew/bin/python3").is_file():
-        return "/opt/homebrew/bin/python3"
+    """Return a portable Python 3 command for the current OS without hardcoded user paths."""
+    if platform.system() == "Windows":
+        found = shutil.which("python")
+        if found and "windowsapps" not in found.lower():
+            return "python"
+    else:
+        if shutil.which("python3"):
+            return "python3"
     if sys.executable:
         return sys.executable
     return "python" if platform.system() == "Windows" else "python3"
 
 
 def build_hook_entry(mode: str) -> dict:
-    """Build the `hooks.json` configuration block for the requested mode."""
+    """Build the `hooks.json` block using a relative script path (cwd is hooks.json dir)."""
     py_cmd = resolve_python_cmd()
-    script_path = str(HOOK_SCRIPT_DST)
-    # Quote paths if they contain spaces (common on Windows)
     py_str = f'"{py_cmd}"' if " " in py_cmd else py_cmd
-    script_str = f'"{script_path}"' if " " in script_path else script_path
+    script_rel = f"./{HOOK_SCRIPT_NAME}"
 
     entry: dict = {
         "enabled": True,
         "PreInvocation": [
             {
                 "type": "command",
-                "command": f"{py_str} {script_str} --event pre",
+                "command": f"{py_str} {script_rel} --event pre",
                 "timeout": 10,
             }
         ],
@@ -71,7 +79,7 @@ def build_hook_entry(mode: str) -> dict:
         entry["Stop"] = [
             {
                 "type": "command",
-                "command": f"{py_str} {script_str} --event stop",
+                "command": f"{py_str} {script_rel} --event stop",
                 "timeout": 10,
             }
         ]
@@ -84,6 +92,11 @@ def install_hook(mode: str) -> None:
     if platform.system() != "Windows":
         os.chmod(HOOK_SCRIPT_DST, 0o755)
 
+    for legacy_hook in CONFIG_DIR.glob("*_reasoning_hook.py"):
+        if legacy_hook.name != HOOK_SCRIPT_NAME:
+            legacy_hook.unlink()
+            print(f"  [OK] Removed legacy hook script {legacy_hook.name}")
+
     hooks_data: dict = {}
     if HOOKS_JSON_PATH.is_file():
         try:
@@ -94,6 +107,10 @@ def install_hook(mode: str) -> None:
             print(f"  [WARN] Could not parse existing hooks.json ({e}); backing up.")
             shutil.copy2(HOOKS_JSON_PATH, HOOKS_JSON_PATH.with_suffix(".json.bak"))
             hooks_data = {}
+
+    for old_key in [k for k in hooks_data if k.endswith("-reasoning-booster") and k != HOOK_KEY]:
+        del hooks_data[old_key]
+        print(f"  [OK] Removed legacy hook key `{old_key}` from {HOOKS_JSON_PATH}")
 
     hooks_data[HOOK_KEY] = build_hook_entry(mode)
     HOOKS_JSON_PATH.write_text(json.dumps(hooks_data, indent=2) + "\n", encoding="utf-8")
@@ -107,16 +124,12 @@ def install_rules() -> None:
     if not GEMINI_MD_PATH.is_file():
         content = rule_block + "\n"
         GEMINI_MD_PATH.write_text(content, encoding="utf-8")
-        print(f"  [OK] Created {GEMINI_MD_PATH} with Argon-Flash rules ({len(content.encode('utf-8'))} bytes)")
+        print(f"  [OK] Created {GEMINI_MD_PATH} with Apex rules ({len(content.encode('utf-8'))} bytes)")
         return
 
     existing = GEMINI_MD_PATH.read_text(encoding="utf-8")
-    if BEGIN_MARKER in existing and END_MARKER in existing:
-        before = existing.split(BEGIN_MARKER)[0].rstrip()
-        after = existing.split(END_MARKER, 1)[1].lstrip()
-        updated = f"{before}\n\n{rule_block}\n"
-        if after:
-            updated += f"\n{after}\n"
+    if MARKER_BLOCK_RE.search(existing):
+        updated = MARKER_BLOCK_RE.sub(lambda _: rule_block, existing, count=1).rstrip() + "\n"
     else:
         updated = existing.rstrip() + "\n\n" + rule_block + "\n"
 
@@ -124,15 +137,10 @@ def install_rules() -> None:
     if byte_len > 24000:
         print(f"  [WARN] {GEMINI_MD_PATH} is {byte_len} bytes (> 24,000 byte truncation limit)!")
     GEMINI_MD_PATH.write_text(updated, encoding="utf-8")
-    print(f"  [OK] Merged Argon-Flash rules into {GEMINI_MD_PATH} ({byte_len} bytes)")
+    print(f"  [OK] Merged Apex rules into {GEMINI_MD_PATH} ({byte_len} bytes)")
 
 
 def install_skill() -> None:
-    for legacy in LEGACY_SKILL_NAMES:
-        legacy_dir = SKILLS_DST_ROOT / legacy
-        if legacy_dir.exists():
-            shutil.rmtree(legacy_dir)
-            print(f"  [OK] Removed legacy skill directory {legacy_dir}")
     for sname in SKILL_NAMES:
         src_dir = SKILLS_SRC_ROOT / sname
         dst_dir = SKILLS_DST_ROOT / sname
@@ -154,27 +162,28 @@ def uninstall_all() -> None:
     if HOOKS_JSON_PATH.is_file():
         try:
             hooks_data = json.loads(HOOKS_JSON_PATH.read_text(encoding="utf-8"))
-            if isinstance(hooks_data, dict) and HOOK_KEY in hooks_data:
-                del hooks_data[HOOK_KEY]
-                HOOKS_JSON_PATH.write_text(json.dumps(hooks_data, indent=2) + "\n", encoding="utf-8")
-                print(f"  [OK] Removed `{HOOK_KEY}` from {HOOKS_JSON_PATH}")
+            if isinstance(hooks_data, dict):
+                removed = [k for k in hooks_data if k.endswith("-reasoning-booster")]
+                for k in removed:
+                    del hooks_data[k]
+                if removed:
+                    HOOKS_JSON_PATH.write_text(json.dumps(hooks_data, indent=2) + "\n", encoding="utf-8")
+                    print(f"  [OK] Removed {', '.join(removed)} from {HOOKS_JSON_PATH}")
         except Exception as e:
             print(f"  [WARN] Failed to update {HOOKS_JSON_PATH}: {e}")
 
-    if HOOK_SCRIPT_DST.is_file():
-        HOOK_SCRIPT_DST.unlink()
-        print(f"  [OK] Removed {HOOK_SCRIPT_DST}")
+    for hook_file in CONFIG_DIR.glob("*_reasoning_hook.py"):
+        hook_file.unlink()
+        print(f"  [OK] Removed {hook_file}")
 
     if GEMINI_MD_PATH.is_file():
         existing = GEMINI_MD_PATH.read_text(encoding="utf-8")
-        if BEGIN_MARKER in existing and END_MARKER in existing:
-            before = existing.split(BEGIN_MARKER)[0].rstrip()
-            after = existing.split(END_MARKER, 1)[1].lstrip()
-            cleaned = before + ("\n\n" + after if after else "\n")
+        if MARKER_BLOCK_RE.search(existing):
+            cleaned = MARKER_BLOCK_RE.sub("", existing, count=1).strip() + "\n"
             GEMINI_MD_PATH.write_text(cleaned, encoding="utf-8")
-            print(f"  [OK] Removed Argon-Flash rule block from {GEMINI_MD_PATH}")
+            print(f"  [OK] Removed Apex rule block from {GEMINI_MD_PATH}")
 
-    for sname in SKILL_NAMES + LEGACY_SKILL_NAMES:
+    for sname in SKILL_NAMES:
         dst_dir = SKILLS_DST_ROOT / sname
         if dst_dir.exists():
             shutil.rmtree(dst_dir)
@@ -199,7 +208,7 @@ def print_status() -> None:
                 elif "Stop" in entry and "PreInvocation" in entry:
                     hook_mode = "ACTIVE (split-plane: PreInvocation + Stop Guard)"
                 elif "PreInvocation" in entry:
-                    hook_mode = "ACTIVE (smart-pre: 3-State Adaptive PreInvocation)"
+                    hook_mode = "ACTIVE (smart-pre: Adaptive PreInvocation)"
         except Exception:
             hook_mode = "ERROR READING hooks.json"
     print(f"hooks.json Status : {hook_mode}")
@@ -216,14 +225,14 @@ def print_status() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Install, update, inspect, or remove the Argon-4 Reasoning Booster for Gemini Flash."
+        description="Install, update, inspect, or remove `agy-arsenal` (Apex skills & worker hook)."
     )
     parser.add_argument(
         "--mode",
         choices=["smart-pre", "split-plane"],
         default="smart-pre",
         help=(
-            "Hook enforcement mode: 'smart-pre' (Recommended default: 3-state adaptive PreInvocation hook) "
+            "Hook enforcement mode: 'smart-pre' (Recommended default: Adaptive PreInvocation hook) "
             "or 'split-plane' (adds Stop hook blocking unverified code edits)."
         ),
     )
@@ -245,10 +254,10 @@ def main() -> None:
     install_skill()
 
     print("\nVerifying installed hook & orchestrator helper with self-test...")
-    subprocess.run([resolve_python_cmd(), str(HOOK_SCRIPT_DST), "--self-test"], check=True)
+    subprocess.run([sys.executable, str(HOOK_SCRIPT_DST), "--self-test"], check=True)
     orch_ctl = SKILLS_DST_ROOT / "apex-orchestrate" / "scripts" / "orch_ctl.py"
     if orch_ctl.is_file():
-        subprocess.run([resolve_python_cmd(), str(orch_ctl), "--help"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, str(orch_ctl), "--help"], check=True, stdout=subprocess.DEVNULL)
     print("\nDone! Your Antigravity setup is now upgraded.")
     print_status()
 

@@ -1,6 +1,12 @@
+import json
 import os
 import platform
+import sys
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import install
 
@@ -18,12 +24,47 @@ def test_install_skill_recursive_and_chmod(tmp_path: Path, monkeypatch) -> None:
         assert os.access(ctl, os.X_OK)
 
 
-def test_install_rules_no_frontmatter_on_fresh_gemini_md(tmp_path: Path, monkeypatch) -> None:
+def test_install_rules_no_frontmatter_and_legacy_upgrade(tmp_path: Path, monkeypatch) -> None:
     cfg = tmp_path / "config"
+    gemini_md = cfg / "GEMINI.md"
     monkeypatch.setattr(install, "CONFIG_DIR", cfg)
-    monkeypatch.setattr(install, "GEMINI_MD_PATH", cfg / "GEMINI.md")
-    install.install_rules()
+    monkeypatch.setattr(install, "GEMINI_MD_PATH", gemini_md)
 
-    text = (cfg / "GEMINI.md").read_text(encoding="utf-8")
+    install.install_rules()
+    text = gemini_md.read_text(encoding="utf-8")
     assert not text.startswith("---\n")
     assert install.BEGIN_MARKER in text
+
+    # Upgrade replaces any prior AGY-ARSENAL marker block cleanly
+    gemini_md.write_text(
+        "# Custom Header\n\n<!-- BEGIN AGY-ARSENAL: OLD -->\nstale\n<!-- END AGY-ARSENAL: OLD -->\n",
+        encoding="utf-8",
+    )
+    install.install_rules()
+    upgraded = gemini_md.read_text(encoding="utf-8")
+    assert "# Custom Header" in upgraded
+    assert "stale" not in upgraded
+    assert install.BEGIN_MARKER in upgraded
+
+
+def test_install_hook_portable_command_and_legacy_cleanup(tmp_path: Path, monkeypatch) -> None:
+    cfg = tmp_path / "config"
+    cfg.mkdir(parents=True)
+    legacy_script = cfg / "old_reasoning_hook.py"
+    legacy_script.write_text("# old\n", encoding="utf-8")
+    hooks_json = cfg / "hooks.json"
+    hooks_json.write_text(json.dumps({"old-reasoning-booster": {"enabled": True}}), encoding="utf-8")
+
+    monkeypatch.setattr(install, "CONFIG_DIR", cfg)
+    monkeypatch.setattr(install, "HOOK_SCRIPT_DST", cfg / install.HOOK_SCRIPT_NAME)
+    monkeypatch.setattr(install, "HOOKS_JSON_PATH", hooks_json)
+
+    install.install_hook("smart-pre")
+    assert not legacy_script.exists()
+    assert (cfg / install.HOOK_SCRIPT_NAME).is_file()
+
+    data = json.loads(hooks_json.read_text(encoding="utf-8"))
+    assert "old-reasoning-booster" not in data
+    assert install.HOOK_KEY in data
+    cmd = data[install.HOOK_KEY]["PreInvocation"][0]["command"]
+    assert "./apex_reasoning_hook.py --event pre" in cmd

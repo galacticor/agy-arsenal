@@ -91,6 +91,12 @@ def cmd_init(args: argparse.Namespace) -> int:
         "base_sha": base_sha,
         "dirty_tracked_files": dirty_files,
         "integrated_refs": [],
+        "worker_retries": {},
+        "repair_rounds": 0,
+        "verifier_cycles": 0,
+        "max_worker_retries": args.max_worker_retries,
+        "max_repair_rounds": args.max_repair_rounds,
+        "max_verifier_cycles": args.max_verifier_cycles,
     }
     _save_state(sdir, state)
 
@@ -99,20 +105,36 @@ def cmd_init(args: argparse.Namespace) -> int:
         "base_sha": base_sha,
         "dirty_tracked_files": dirty_files,
         "scratch_dir": f".apex-orch/{args.run_id}",
+        "limits": {
+            "max_worker_retries": args.max_worker_retries,
+            "max_repair_rounds": args.max_repair_rounds,
+            "max_verifier_cycles": args.max_verifier_cycles,
+        },
     }
     print(json.dumps(out))
     return 0
 
 
-def _matches_owned(path: str, owned_prefixes: list[str]) -> bool:
-    norm = path.strip("/")
-    for prefix in owned_prefixes:
-        p = prefix.strip("/")
+def _norm_rel(path: str) -> str:
+    norm = path.replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.strip("/")
+
+
+def _matches_prefix(path: str, prefixes: list[str]) -> bool:
+    norm = _norm_rel(path)
+    for prefix in prefixes:
+        p = _norm_rel(prefix)
         if not p:
             continue
         if norm == p or norm.startswith(p + "/"):
             return True
     return False
+
+
+def _matches_owned(path: str, owned_prefixes: list[str]) -> bool:
+    return _matches_prefix(path, owned_prefixes)
 
 
 def cmd_integrate(args: argparse.Namespace) -> int:
@@ -139,9 +161,14 @@ def cmd_integrate(args: argparse.Namespace) -> int:
     touched = [ln.strip() for ln in touched_res.stdout.splitlines() if ln.strip()]
 
     owned_list = [p.strip() for p in args.owned.split(",") if p.strip()]
+    forbidden_list = [p.strip() for p in (args.must_not_touch or "").split(",") if p.strip()]
+    forbidden_hits = [f for f in touched if _matches_prefix(f, forbidden_list)] if forbidden_list else []
     unauthorized = [f for f in touched if not _matches_owned(f, owned_list)]
-    if unauthorized:
-        print(json.dumps({"status": "scope_violation", "unauthorized_files": unauthorized}))
+    if forbidden_hits or unauthorized:
+        payload: dict = {"status": "scope_violation", "unauthorized_files": unauthorized}
+        if forbidden_hits:
+            payload["must_not_touch_violations"] = forbidden_hits
+        print(json.dumps(payload))
         return 1
 
     cp = _run_git(root, ["cherry-pick", "--no-commit", diff_range if base_sha else resolved_sha])
@@ -206,11 +233,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
         if len(tail) > 1500:
             tail = tail[-1500:]
 
+    state = _load_state(sdir)
     out = {
         "exit_code": proc.returncode,
         "diff_stat": diff_stat[:500],
         "log_path": f".apex-orch/{args.run_id}/gate.log",
         "diff_path": f".apex-orch/{args.run_id}/combined.diff",
+        "repair_rounds": state.get("repair_rounds", 0),
+        "max_repair_rounds": state.get("max_repair_rounds", 2),
         "tail": tail,
     }
     payload = json.dumps(out)
@@ -219,6 +249,49 @@ def cmd_gate(args: argparse.Namespace) -> int:
         payload = json.dumps(out)
     print(payload)
     return proc.returncode
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    _, root = _repo_root(Path.cwd())
+    sdir = _state_dir(root, args.run_id)
+    state = _load_state(sdir)
+    if not state:
+        print(json.dumps({"status": "error", "message": f"Run '{args.run_id}' not initialized"}))
+        return 1
+
+    kind = args.kind
+    if kind == "worker_retry":
+        if not args.task_id:
+            print(json.dumps({"status": "error", "message": "--task-id is required for worker_retry"}))
+            return 1
+        retries = state.setdefault("worker_retries", {})
+        count = int(retries.get(args.task_id, 0)) + 1
+        retries[args.task_id] = count
+        limit = int(state.get("max_worker_retries", 1))
+    elif kind == "repair_round":
+        count = int(state.get("repair_rounds", 0)) + 1
+        state["repair_rounds"] = count
+        limit = int(state.get("max_repair_rounds", 2))
+    elif kind == "verifier_cycle":
+        count = int(state.get("verifier_cycles", 0)) + 1
+        state["verifier_cycles"] = count
+        limit = int(state.get("max_verifier_cycles", 1))
+    else:
+        print(json.dumps({"status": "error", "message": f"Unknown kind: {kind}"}))
+        return 1
+
+    _save_state(sdir, state)
+    exceeded = count > limit
+    out = {
+        "status": "cap_exceeded" if exceeded else "ok",
+        "kind": kind,
+        "count": count,
+        "max": limit,
+    }
+    if args.task_id:
+        out["task_id"] = args.task_id
+    print(json.dumps(out))
+    return 2 if exceeded else 0
 
 
 def cmd_cleanup(args: argparse.Namespace) -> int:
@@ -260,16 +333,25 @@ def main() -> int:
     p_init.add_argument("--run-id", required=True)
     p_init.add_argument("--spec-text", default="")
     p_init.add_argument("--spec-file", default="")
+    p_init.add_argument("--max-worker-retries", type=int, default=1)
+    p_init.add_argument("--max-repair-rounds", type=int, default=2)
+    p_init.add_argument("--max-verifier-cycles", type=int, default=1)
 
     p_int = sub.add_parser("integrate")
     p_int.add_argument("--run-id", required=True)
     p_int.add_argument("--task-id", required=True)
     p_int.add_argument("--ref", required=True)
     p_int.add_argument("--owned", required=True)
+    p_int.add_argument("--must-not-touch", default="")
 
     p_gate = sub.add_parser("gate")
     p_gate.add_argument("--run-id", required=True)
     p_gate.add_argument("cmd", nargs=argparse.REMAINDER)
+
+    p_rec = sub.add_parser("record")
+    p_rec.add_argument("--run-id", required=True)
+    p_rec.add_argument("--kind", choices=["worker_retry", "repair_round", "verifier_cycle"], required=True)
+    p_rec.add_argument("--task-id", default="")
 
     p_clean = sub.add_parser("cleanup")
     p_clean.add_argument("--run-id", required=True)
@@ -282,6 +364,8 @@ def main() -> int:
         return cmd_integrate(args)
     if args.command == "gate":
         return cmd_gate(args)
+    if args.command == "record":
+        return cmd_record(args)
     if args.command == "cleanup":
         return cmd_cleanup(args)
     return 1

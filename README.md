@@ -1,77 +1,53 @@
-# `agy-arsenal` — Argon-4 Reasoning Booster for Gemini Flash (3.7 / 3.8+)
+# `agy-arsenal` — Apex Rigor, Cost-Efficient Hooks & Multi-Agent Skills
 
-Make **Gemini 3.7 / 3.8 Flash (Medium & High)** think, decompose, verify, and follow strict instructions like **Gemini 4 Argon** in Google Antigravity—while stretching your weekly Argon 4 quota by **5x–8x**.
+Make worker-tier models (**Gemini 4 Hydrogen**, **Gemini 3.7 / 3.8 Flash**) think, decompose, verify, and execute with frontier rigor in Google Antigravity—while keeping **Gemini 4 Neon / Carbon** sessions fast and zero-overhead.
 
 ---
 
-## Why Gemini Flash Disappoints by Default (And How This Fixes It)
+## Key Features
 
-| Flash Failure Mode | Why It Happens | How `agy-arsenal` Fixes It |
+| Component | What It Does | Cost & Quality Benefit |
 | :--- | :--- | :--- |
-| **Context Amnesia (Recency Bias)** | By Turn 5+, Flash ignores top-of-prompt rules in `GEMINI.md` and fixates only on the last 1–2 tool outputs. | Uses Antigravity's `PreInvocation` hook to inject an **`ephemeralMessage` at the very bottom of the context** right before Flash generates `<thinking>`, then **auto-deletes it after the turn** (0 history bloat). |
-| **Impulsive / Shallow First-Pass Thinking** | Flash optimizes for low latency—jumping straight to tool calls or code on its first hunch without checking files or edge cases. | Forces an XML-framed **4-Step Argon Thinking Gate** (`[DECOMPOSE]`, `[FACT VS. ASSUMPTION]`, `[RED-TEAM]`, `[VERIFICATION]`) inside Flash's native `<thinking>` block. |
-| **Over-Planning on Tool Loops** | Naive `PreInvocation` hooks inject a huge planning prompt before every `read_file` step inside a turn. | **3-State Adaptive Transcript Tailing**: Inspects the last 64KB of `transcript.jsonl` in `<2ms` to distinguish **Turn Start** vs. **Error Recovery** vs. **Mid-Turn Tool Loop**. |
-| **Premature Stopping ("Fake Done")** | Flash edits a file and immediately ends its turn without testing or verifying syntax/output. | Tracks unverified file edits in the current turn and warns Flash (or mechanically blocks premature stop in `split-plane` mode). |
-| **Progressive Disclosure Blindness ("Shortcut Bias")** | Because Flash knows basic `python-pptx` / `python-docx` syntax from pre-training, it skips reading `SKILL.md` (`pptx`, `executive-slides`, `docx`) and produces generic stacked-box templates instead of consulting-grade layouts. | **`GATE 7` (`unread_skills_gate` + `<argon_pptx_design_mandate>`)**: Detects `.pptx`/`.docx`/`.xlsx` tasks, forces Flash to read the matching `SKILL.md` in Turn 1, and injects McKinsey Action Title, asymmetric 2-column grid, and `Cambria`/`Calibri` table formatting mandates. |
-| **Argon Quota Waste** | Running rules/hooks when you *are* using Argon 4 wastes tokens. | **Auto-Bypasses Argon 4**: Detects when `"Gemini 4 Argon"` is selected and outputs `{}` (0 tokens added). |
+| **Adaptive Worker Hook (`hooks/apex_reasoning_hook.py`)** | Injects concise pre-action, error-recovery, unread-skill, and unverified-edit gates on worker models. | **0 tokens on Gemini 4 Neon & Carbon** (auto-bypass) and **0 tokens on clean mid-turn reads** (eliminates trajectory bloat). |
+| **Compact Global Gates (`rules/GEMINI.apex.md`)** | 8 concise IF/THEN/NEVER execution and routing gates merged into `~/.gemini/config/GEMINI.md`. | ~60% leaner per-turn global prompt with full rigor preserved. |
+| **`/apex-*` Skill Suite** | `/apex-think`, `/apex-exec`, `/apex-architect`, `/apex-orchestrate`, plus `karpathy-guidelines`. | Seamless macOS, Linux, and Windows support; zero hardcoded paths; code-enforced `orch_ctl.py` scope & retry caps. |
 
 ---
 
-## Quick Start (macOS, Windows, Linux)
+## Quick Start (macOS, Linux, Windows)
 
-Clone this repository on any machine and run `install.py` (uses 100% Python 3 standard library—zero `pip` dependencies):
+Uses 100% Python 3 standard library—zero `pip` dependencies. Run with `python` on Windows or `python3` on macOS/Linux:
 
 ```bash
 git clone git@github.com:galacticor/agy-arsenal.git
 cd agy-arsenal
 
-# Recommended Default: 3-State Adaptive PreInvocation Hook + GEMINI.md Gates + Architect Skill
-python3 install.py
+# Recommended default: Adaptive PreInvocation hook + GEMINI.md gates + Apex skills
+python install.py
 
-# Optional Split-Plane Mode: Also enables the Stop-Hook Guard for unverified code edits
-python3 install.py --mode split-plane
+# Optional Split-Plane mode: Also enables the Stop-Hook guard for unverified code edits
+python install.py --mode split-plane
 ```
 
-### Check Status, Self-Test, or Uninstall
+### Status, Self-Test, or Uninstall
 
 ```bash
-# Check installation status on the current PC
-python3 install.py --status
-
-# Run offline diagnostic self-tests
-python3 hooks/argon_reasoning_hook.py --self-test
-
-# Cleanly remove agy-arsenal (preserves all your other hooks and GEMINI.md rules)
-python3 install.py --uninstall
+python install.py --status
+python hooks/apex_reasoning_hook.py --self-test
+python install.py --uninstall
 ```
 
 ---
 
-## How the Adaptive `PreInvocation` Engine Works
-
-When `hooks/argon_reasoning_hook.py` runs before a Gemini Flash model invocation, it reads the tail of the active `transcript.jsonl` and selects the right precision prompt:
-
-1. **State 1 — `turn_start` / `turn_start+pptx_design` (User just submitted a prompt)**
-   Injects the 5-step `<argon_reasoning_protocol mode="turn_start">` rubric forcing Flash to decompose requirements, separate verified facts from assumptions, red-team its own plan, batch `read_file` on required `SKILL.md` files (`GATE 7`), and batch independent tool calls (`GATE 6`). When `.pptx` / presentation creation is detected, it also appends `<argon_pptx_design_mandate>`.
-2. **State 2 — `error_recovery` (Last tool call returned a non-zero exit code / Traceback)**
-   Injects `<argon_reasoning_protocol mode="error_recovery">`, forbidding blind flag guessing or superficial symptom patches and requiring a 1-sentence Root Cause Analysis in `<thinking>` first.
-3. **State 3 — `unread_skills_gate` (Domain skill required by prompt has not yet been read)**
-   If the prompt involves `.pptx`, `.docx`, or `.xlsx` and Flash hasn't called `read_file` on the matching `SKILL.md`, blocks generic defaults and instructs Flash to batch-read the required `SKILL.md` files immediately.
-4. **State 4 — `unverified_edits` / `mid_turn` (Mid-turn tool iteration)**
-   - If files were modified in the current turn (`edit_file` / `write_file`) and not yet verified via `run_command` or `read_file`, injects a compact reminder listing the exact unverified filenames.
-   - Otherwise, injects a 1-sentence step anchor (~28 tokens) so Flash doesn't over-plan during routine file reads.
-
----
-
-## `/` Slash Commands in Antigravity Chat
-
-In addition to running **100% automatically** in the background whenever you select a non-frontier model (**Gemini Flash 3.7 / 3.8**, **Gemini 4 Neon / Hydrogen**) from the model dropdown, `agy-arsenal` installs three model-agnostic **`apex-*`** `/` slash-command skills into `~/.gemini/config/skills/` that you can type directly in the Antigravity chat input box:
+## `/` Slash Commands
 
 | Slash Command | When to Use It | What It Does |
 | :--- | :--- | :--- |
-| **`/apex-think <task>`** | Complex multi-file edits, SQL/analytical pipelines, concurrency, or root-cause debugging. | **Ambient Frontier Reasoning Kernel**: Enforces a mandatory `<200`-word pre-mutation `<thinking>` protocol (`[DECOMPOSE]`, `[CAUSAL_TRACE]`, `[HYPOTHESES]`, `[INVARIANTS]`, `[COUNTEREXAMPLE]`, `[CALIBRATE]` with `CONFIDENCE: 0.00–1.00`) and a hard 2-strike / `<0.70` circuit breaker to `/agentspace-advisor` (Carbon). |
-| **`/apex-exec <task>`** | Fast coding, debugging, test repair, and `.pptx`/`.docx`/`.xlsx`/UI builds—**even if your main chat is on a frontier model**. | - **On a Frontier Model**: Registers and spawns an autonomous `apex-worker` subagent (`Model: "flash"`, `[EFFORT: HIGH]`) to run execution loops at **25x lower quota cost**.<br>- **On a Non-Frontier Model**: Enforces all **7 Frontier Execution Gates** (parallel ground-truth, causal trace, hypothesis debugging, Office/UI QA, and Carbon circuit breaker) directly in-session. |
-| **`/apex-architect <task>`** | Complex multi-file architecture, subtle bug hunting, or high-blast-radius changes. | - **Stage 1 (1-Turn Falsified Blueprint)**: Batch-reads target files in Turn 1, runs an Architect `<thinking>` audit, and synthesizes a formal `<implementation_manifest>` (causal trace, line contracts, invariants, 3 edge cases, deterministic verification).<br>- **Stage 2 (Locked Worker Handoff)**: Delegates the manifest to a contract-bound `apex-worker` subagent (or self-splits locally on non-frontier models), aborting to `/agentspace-advisor` if `CONFIDENCE < 0.70` or blocked. |
+| **`/apex-think`** | Complex edits, SQL/analytics, concurrency, root-cause debugging. | Routing matrix (`T0`–`T3`), internal pre-mutation audit (`[DECOMPOSE]` → `[CALIBRATE]`), and 2-strike `/agentspace-advisor` breaker. |
+| **`/apex-exec`** | Routine `1–3` file coding, debugging, and Office/UI builds. | Offloads execution from Frontier parents to `apex-tactical-worker` (`Model: "flash"`) or runs 6 rigor gates in-session on worker models. |
+| **`/apex-architect`** | Coupled `1–3` file tasks needing upfront blueprint synthesis. | 1-turn verbatim read → falsified `<implementation_manifest>` → contract-bound `apex-manifest-worker` handoff. |
+| **`/apex-orchestrate`** | `T3` tasks (`>= 4` files across `>= 2` disjoint modules). Run from ordinary `Gemini 4 Neon (High)`. | 5-phase parallel Git-worktree pipeline with `orch_ctl.py` scope/cap enforcement and risk-gated fresh-context Neon verification. |
+| **`/karpathy-guidelines`** | Any code write, review, or refactor. | Simplicity first, surgical diffs, explicit assumptions, verifiable goals. |
 
 ---
 
@@ -79,18 +55,23 @@ In addition to running **100% automatically** in the background whenever you sel
 
 ```text
 agy-arsenal/
-├── plugin.json                          # Native Antigravity plugin manifest
+├── plugin.json
 ├── hooks/
-│   └── argon_reasoning_hook.py          # 3-State Adaptive PreInvocation + Stop hook (0 dependencies)
+│   └── apex_reasoning_hook.py          # Adaptive worker PreInvocation + Stop hook (0 deps)
 ├── rules/
-│   └── GEMINI.argon-flash.md            # 7 Algorithmic IF/THEN/NEVER execution gates merged into GEMINI.md
+│   └── GEMINI.apex.md                  # Compact 8-gate global rules merged into GEMINI.md
 ├── skills/
-│   ├── apex-think/
-│   │   └── SKILL.md                     # `/apex-think` slash command (Ambient Frontier Reasoning Kernel)
-│   ├── apex-exec/
-│   │   └── SKILL.md                     # `/apex-exec` slash command (Tactical Workhorse & `apex-worker` launcher)
-│   └── apex-architect/
-│       └── SKILL.md                     # `/apex-architect` slash command (1-turn falsified blueprint -> `apex-worker`)
-├── install.py                           # Cross-OS idempotent installer, status checker, and uninstaller
+│   ├── apex-think/SKILL.md
+│   ├── apex-exec/SKILL.md
+│   ├── apex-architect/SKILL.md
+│   ├── apex-orchestrate/
+│   │   ├── SKILL.md
+│   │   ├── references/subagent-contracts.md
+│   │   └── scripts/orch_ctl.py
+│   └── karpathy-guidelines/SKILL.md
+├── tests/
+│   ├── test_install_skills.py
+│   └── test_orch_ctl.py
+├── install.py                          # Cross-OS idempotent installer & uninstaller
 └── README.md
 ```
