@@ -22,6 +22,9 @@ def test_install_skill_recursive_and_chmod(tmp_path: Path, monkeypatch) -> None:
     assert ctl.is_file()
     if platform.system() != "Windows":
         assert os.access(ctl, os.X_OK)
+    concise_skill = tmp_path / "skills" / "concise" / "SKILL.md"
+    assert concise_skill.is_file()
+    assert "name: concise" in concise_skill.read_text(encoding="utf-8")
 
 
 def test_install_rules_no_frontmatter_and_legacy_upgrade(tmp_path: Path, monkeypatch) -> None:
@@ -34,6 +37,9 @@ def test_install_rules_no_frontmatter_and_legacy_upgrade(tmp_path: Path, monkeyp
     text = gemini_md.read_text(encoding="utf-8")
     assert not text.startswith("---\n")
     assert install.BEGIN_MARKER in text
+    assert install.END_MARKER in text
+    assert "GATE 9" in text and "AUTO-EXEMPT" in text
+    assert len(text.encode("utf-8")) <= 24000
 
     # Upgrade replaces any prior AGY-ARSENAL marker block cleanly
     gemini_md.write_text(

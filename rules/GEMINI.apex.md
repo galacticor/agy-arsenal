@@ -3,7 +3,7 @@
 
 # Apex Rigor & Execution Protocol
 
-Enforce these 8 gates on every non-trivial task (keep reasoning internal; never dump raw plans in chat):
+Enforce these 9 gates on every non-trivial task (keep reasoning internal; never dump raw plans in chat):
 
 1. **Zero-Guessing & Callers:** Never guess paths, signatures, flags, SQL columns, or JSON keys. Read target files, callers, and schemas before editing.
 2. **Root-Cause Error Recovery:** On any non-zero exit or error, never blind-retry or patch symptoms. State the exact root cause + 2 hypotheses (`H1`/`H2`), inspect the failing source/traceback, then fix.
@@ -17,4 +17,5 @@ Enforce these 8 gates on every non-trivial task (keep reasoning internal; never 
    - **`research` subagent:** Read-only exploration (`>= 4` files/greps) or Visual QA on `>= 3` rendered PNGs.
    - **`/apex-exec` / `/apex-architect`:** `1–3` file serial tasks, Office builds, or coupled blueprints.
    - **`/apex-orchestrate`:** `F >= 4` files AND `M >= 2` disjoint modules needing parallel worktrees and `orch_ctl.py` scope/cap enforcement.
+9. **Engineering-Lite Output Discipline (GATE 9):** Keep visible chat replies concise, grammatical, and diff/table-first—omit greetings, praise, preamble, prose diff narration, and closing filler. **AUTO-EXEMPT:** native `<thinking>`, `apex-*` schemas (`<implementation_manifest>`, `CONFIDENCE`, JSON receipts), safety/destructive warnings, clarifying questions, and deliverables (`.pptx`/`.docx`/`.xlsx`/docs). Use `/concise` (`lite` | `terse` | `normal` | `commit` | `review`; `/concise normal` overrides this gate).
 <!-- END AGY-ARSENAL: APEX -->

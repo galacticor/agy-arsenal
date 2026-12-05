@@ -37,6 +37,7 @@ PRE-ACTION GATE (internal thinking only — never dump raw plans in chat):
 2. [ADVERSARIAL CHECK]: Trace root cause + 1 edge case (null/0/race/mix-shift). Flag flawed premises before coding.
 3. [SKILLS FIRST]: For .pptx/.docx/.xlsx/UI tasks, read matching SKILL.md in Turn 1 before writing generator code.
 4. [BATCH & VERIFY]: Batch independent tool calls in parallel, make minimal surgical edits (zero TODOs), and verify before finishing.
+OUTPUT: Keep visible replies concise, grammatical, and diff/table-first (auto-exempt: `<thinking>`, schemas, warnings, deliverables).
 </apex_reasoning_protocol>"""
 
 PROMPT_PPTX_DESIGN_ADDON = f"""
@@ -53,7 +54,7 @@ ERROR GATE: Previous command/tool failed. Do NOT blind-retry or patch symptoms. 
 </apex_reasoning_protocol>"""
 
 PROMPT_MID_TURN_UNVERIFIED_EDITS = """<apex_reasoning_protocol mode="unverified_edits">
-VERIFY GATE: Unverified edit(s) pending ({files}). Run syntax/test/render verification before ending the turn.
+VERIFY GATE: Unverified edit(s) pending ({files}). Run syntax/test/render verification before ending the turn. Keep final chat summary terse (`path:line` + verify result; skip prose diff narration).
 </apex_reasoning_protocol>"""
 
 
@@ -434,7 +435,10 @@ def run_self_test() -> int:
         res_start = handle_pre_invocation({"modelName": worker})
         injected = _extract_injected_text(res_start)
         assert 'mode="turn_start"' in injected, f"Expected turn_start prompt for {worker}"
-    print("  [PASS] Worker Turn-Start (Hydrogen & Flash) -> Compact Apex gate injected")
+        assert "OUTPUT:" in injected and "auto-exempt" in injected, (
+            f"Expected concise OUTPUT anchor in turn_start prompt for {worker}"
+        )
+    print("  [PASS] Worker Turn-Start (Hydrogen & Flash) -> Compact Apex gate + OUTPUT anchor injected")
 
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as tf:
         tf_path = tf.name
@@ -469,7 +473,8 @@ def run_self_test() -> int:
         res_mid = handle_pre_invocation({"modelName": "Gemini 4 Hydrogen", "transcriptPath": tf_path})
         mid_msg = _extract_injected_text(res_mid)
         assert 'mode="unverified_edits"' in mid_msg and "app.py" in mid_msg
-        print("  [PASS] Unverified Edit Gate -> Tracks `app.py` once")
+        assert "terse" in mid_msg.lower(), "Expected terse summary reminder in unverified_edits prompt"
+        print("  [PASS] Unverified Edit Gate -> Tracks `app.py` once + terse summary reminder")
 
         res_stop = handle_stop({
             "modelName": "Gemini 4 Hydrogen",

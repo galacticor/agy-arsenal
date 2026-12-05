@@ -6,7 +6,7 @@ Works seamlessly on macOS, Linux, and Windows.
 Safely merges:
   1. `hooks/apex_reasoning_hook.py` -> `~/.gemini/config/apex_reasoning_hook.py` + `~/.gemini/config/hooks.json`
   2. `rules/GEMINI.apex.md`         -> `~/.gemini/config/GEMINI.md` (via idempotent HTML marker comments)
-  3. `skills/*`                     -> `~/.gemini/config/skills/{apex-*,karpathy-guidelines}/`
+  3. `skills/*`                     -> `~/.gemini/config/skills/{apex-*,karpathy-guidelines,concise}/`
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ GEMINI_MD_PATH = CONFIG_DIR / "GEMINI.md"
 
 SKILLS_SRC_ROOT = REPO_ROOT / "skills"
 SKILLS_DST_ROOT = CONFIG_DIR / "skills"
-SKILL_NAMES = ["apex-think", "apex-exec", "apex-architect", "apex-orchestrate", "karpathy-guidelines"]
+SKILL_NAMES = ["apex-think", "apex-exec", "apex-architect", "apex-orchestrate", "karpathy-guidelines", "concise"]
 
 HOOK_KEY = "apex-reasoning-booster"
 BEGIN_MARKER = "<!-- BEGIN AGY-ARSENAL: APEX -->"

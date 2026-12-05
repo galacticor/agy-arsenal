@@ -9,8 +9,8 @@ Make worker-tier models (**Gemini 4 Hydrogen**, **Gemini 3.7 / 3.8 Flash**) thin
 | Component | What It Does | Cost & Quality Benefit |
 | :--- | :--- | :--- |
 | **Adaptive Worker Hook (`hooks/apex_reasoning_hook.py`)** | Injects concise pre-action, error-recovery, unread-skill, and unverified-edit gates on worker models. | **0 tokens on Gemini 4 Neon & Carbon** (auto-bypass) and **0 tokens on clean mid-turn reads** (eliminates trajectory bloat). |
-| **Compact Global Gates (`rules/GEMINI.apex.md`)** | 8 concise IF/THEN/NEVER execution and routing gates merged into `~/.gemini/config/GEMINI.md`. | ~60% leaner per-turn global prompt with full rigor preserved. |
-| **`/apex-*` Skill Suite** | `/apex-think`, `/apex-exec`, `/apex-architect`, `/apex-orchestrate`, plus `karpathy-guidelines`. | Seamless macOS, Linux, and Windows support; zero hardcoded paths; code-enforced `orch_ctl.py` scope & retry caps. |
+| **Compact Global Gates (`rules/GEMINI.apex.md`)** | 9 concise IF/THEN/NEVER execution, routing, and output-discipline gates merged into `~/.gemini/config/GEMINI.md`. | ~60% leaner per-turn global prompt with full rigor preserved. |
+| **`/apex-*` Skill Suite** | `/apex-think`, `/apex-exec`, `/apex-architect`, `/apex-orchestrate`, `karpathy-guidelines`, plus `/concise`. | Seamless macOS, Linux, and Windows support; zero hardcoded paths; code-enforced `orch_ctl.py` scope & retry caps. |
 
 ---
 
@@ -48,6 +48,7 @@ python install.py --uninstall
 | **`/apex-architect`** | Coupled `1–3` file tasks needing upfront blueprint synthesis. | 1-turn verbatim read → falsified `<implementation_manifest>` → contract-bound `apex-manifest-worker` handoff. |
 | **`/apex-orchestrate`** | `T3` tasks (`>= 4` files across `>= 2` disjoint modules). Run from ordinary `Gemini 4 Neon (High)`. | 5-phase parallel Git-worktree pipeline with `orch_ctl.py` scope/cap enforcement and risk-gated fresh-context Neon verification. |
 | **`/karpathy-guidelines`** | Any code write, review, or refactor. | Simplicity first, surgical diffs, explicit assumptions, verifiable goals. |
+| **`/concise [mode]`** | Toggle chat output compression (`lite` default, `terse`, `normal`, `commit`, `review`) without compressing `<thinking>`, `apex-*` schemas, or deliverables. | Switches visible reply style per session (`lite`: grammatical diff/table-first; `terse`: telegraphic `path:line` receipts; `normal`/`off`: overrides `GATE 9`; `commit`/`review`: format-locked). |
 
 ---
 
@@ -59,7 +60,7 @@ agy-arsenal/
 ├── hooks/
 │   └── apex_reasoning_hook.py          # Adaptive worker PreInvocation + Stop hook (0 deps)
 ├── rules/
-│   └── GEMINI.apex.md                  # Compact 8-gate global rules merged into GEMINI.md
+│   └── GEMINI.apex.md                  # Compact 9-gate global rules merged into GEMINI.md
 ├── skills/
 │   ├── apex-think/SKILL.md
 │   ├── apex-exec/SKILL.md
@@ -68,6 +69,7 @@ agy-arsenal/
 │   │   ├── SKILL.md
 │   │   ├── references/subagent-contracts.md
 │   │   └── scripts/orch_ctl.py
+│   ├── concise/SKILL.md                # /concise Engineering-Lite output compression toggle
 │   └── karpathy-guidelines/SKILL.md
 ├── tests/
 │   ├── test_install_skills.py
