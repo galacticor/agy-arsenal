@@ -146,7 +146,9 @@ def install_skill() -> None:
         dst_dir = SKILLS_DST_ROOT / sname
         if not src_dir.is_dir():
             continue
-        if dst_dir.exists():
+        if dst_dir.is_symlink():
+            dst_dir.unlink()
+        elif dst_dir.exists():
             shutil.rmtree(dst_dir)
         shutil.copytree(src_dir, dst_dir)
         if platform.system() != "Windows":
@@ -185,7 +187,10 @@ def uninstall_all() -> None:
 
     for sname in SKILL_NAMES:
         dst_dir = SKILLS_DST_ROOT / sname
-        if dst_dir.exists():
+        if dst_dir.is_symlink():
+            dst_dir.unlink()
+            print(f"  [OK] Removed skill symlink {dst_dir}")
+        elif dst_dir.exists():
             shutil.rmtree(dst_dir)
             print(f"  [OK] Removed skill directory {dst_dir}")
 

@@ -74,3 +74,21 @@ def test_install_hook_portable_command_and_legacy_cleanup(tmp_path: Path, monkey
     assert install.HOOK_KEY in data
     cmd = data[install.HOOK_KEY]["PreInvocation"][0]["command"]
     assert "./apex_reasoning_hook.py --event pre" in cmd
+
+
+def test_install_skill_replaces_existing_symlink(tmp_path: Path, monkeypatch) -> None:
+    skills_dst = tmp_path / "skills"
+    skills_dst.mkdir(parents=True)
+    target = tmp_path / "dummy_target"
+    target.mkdir()
+    link = skills_dst / "apex-think"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        return  # Skip on Windows without symlink privileges
+
+    monkeypatch.setattr(install, "SKILLS_DST_ROOT", skills_dst)
+    install.install_skill()
+
+    assert not link.is_symlink()
+    assert (link / "SKILL.md").is_file()
