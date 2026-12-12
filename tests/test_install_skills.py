@@ -25,6 +25,9 @@ def test_install_skill_recursive_and_chmod(tmp_path: Path, monkeypatch) -> None:
     concise_skill = tmp_path / "skills" / "concise" / "SKILL.md"
     assert concise_skill.is_file()
     assert "name: concise" in concise_skill.read_text(encoding="utf-8")
+    obscura_skill = tmp_path / "skills" / "obscura-fetch" / "SKILL.md"
+    assert obscura_skill.is_file()
+    assert "name: obscura-fetch" in obscura_skill.read_text(encoding="utf-8")
 
 
 def test_install_rules_no_frontmatter_and_legacy_upgrade(tmp_path: Path, monkeypatch) -> None:

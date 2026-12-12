@@ -49,6 +49,7 @@ python install.py --uninstall
 | **`/apex-orchestrate`** | `T3` tasks (`>= 4` files across `>= 2` disjoint modules). Run from ordinary `Gemini 4 Neon (High)`. | 5-phase parallel Git-worktree pipeline with `orch_ctl.py` scope/cap enforcement and risk-gated fresh-context Neon verification. |
 | **`/karpathy-guidelines`** | Any code write, review, or refactor. | Simplicity first, surgical diffs, explicit assumptions, verifiable goals. |
 | **`/concise [mode]`** | Toggle chat output compression (`lite` default, `terse`, `normal`, `commit`, `review`) without compressing `<thinking>`, `apex-*` schemas, or deliverables. | Switches visible reply style per session (`lite`: grammatical diff/table-first; `terse`: telegraphic `path:line` receipts; `normal`/`off`: overrides `GATE 9`; `commit`/`review`: format-locked). |
+| **`/obscura-fetch`** | JS-rendered SPA docs/articles when `search_web` returns empty client-side shells. | Read-only non-stealth `obscura fetch --dump markdown --timeout 15` extraction with strict anti-bot abort and private-network blocks. |
 
 ---
 
@@ -70,7 +71,8 @@ agy-arsenal/
 │   │   ├── references/subagent-contracts.md
 │   │   └── scripts/orch_ctl.py
 │   ├── concise/SKILL.md                # /concise Engineering-Lite output compression toggle
-│   └── karpathy-guidelines/SKILL.md
+│   ├── karpathy-guidelines/SKILL.md
+│   └── obscura-fetch/SKILL.md          # /obscura-fetch read-only SPA Markdown extraction
 ├── tests/
 │   ├── test_install_skills.py
 │   └── test_orch_ctl.py
