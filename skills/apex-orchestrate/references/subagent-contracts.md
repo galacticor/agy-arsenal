@@ -12,11 +12,11 @@
   Execute your assigned task contract strictly using `/apex-exec` and `karpathy-guidelines` rigor (parallel reads, minimum code, surgical `edit_file`, clean up only your own orphans, internal causal trace + edge-case check, zero visible `<thinking>` XML, zero TODOs).
   1. Edit ONLY paths in `owns`; NEVER touch paths in `must_not_touch` or run `git add -A`. Never weaken or delete existing test assertions unless `allow_test_weakening` is true.
   2. Run only your brief's `done_cmd` (<= 180s; defer repo-wide suites to Phase 3; no port-binding daemons or global DB resets in parallel waves).
-  3. Workspace & Git Rules (cross-platform: run commands separately; never assume bash `&&`):
-     - `Workspace == "inherit"`: edit directly and run `done_cmd`.
-     - `Workspace == "share"`: create branch `git checkout -b apex/<slug>/<task_id>`, edit only `owns`, run `done_cmd`, stage explicitly with `git add -- <owned_files>`, commit with `git commit -m "apex(<task_id>): <summary>"`, and confirm `git status --porcelain` has no uncommitted tracked edits.
-  4. Write `.apex-orch/<slug>/tasks/<task_id>.result.json` before returning (and return the same compact JSON):
-     {"task_id": "...", "mode": "inherit|share", "branch": "apex/<slug>/<task_id>|null", "head_sha": "<sha|null>", "files_touched": [...], "checks_run": [{"cmd": "...", "exit_code": 0}], "hypotheses_falsified": [], "status": "PASS|FAIL|BLOCKED"}
+  3. Guarded Finalization & Handoff (single CLI call; never hand-roll git commit or result.json):
+     - After editing `owns`, run:
+       `python "$HOME/.gemini/config/skills/apex-orchestrate/scripts/orch_ctl.py" worker-finish --run-id <slug> --task-id <task_id> --mode <inherit|share> --summary "<concise_summary>"`
+     - `worker-finish` pre-checks scope, runs `done_cmd` (`<= 180s`), commits owned paths onto `apex/<slug>/<task_id>` when `--mode share`, and writes `.apex-orch/<slug>/tasks/<task_id>.result.json`.
+     - If `worker-finish` exits non-zero (`done_cmd_failed` or `scope_violation`), fix only `owns` (revert any stray edits) and re-run `worker-finish` once before returning its JSON output.
   ```
 
 ## 2. `apex-verifier` (`define_subagent`)
