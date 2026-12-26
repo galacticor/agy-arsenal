@@ -13,14 +13,14 @@ Auto-apply on complex multi-file edits, SQL/analytical pipelines, concurrency, o
 
 ## 1. Model-Aware Task Routing (`F` files, `M` disjoint modules, `R` risk `0|1`, `S` strikes)
 
-Keep Frontier Coordinator/Planner at `HIGH`; step workers down to Hydrogen `MEDIUM`/`LOW` first:
+Keep Coordinator on `Gemini Helium (High)` for T3 (reserve `Gemini Neon (High)` for Phase 1/4 planning and Red Team verification) and route workers to `Gemini Helium (Medium/High)` (escalating to `Helium XHigh` for high-risk briefs):
 
 | Tier | Condition | Route |
 | :--- | :--- | :--- |
-| **T0** | `F == 1`, `<= 40` LOC, `R == 0` | Direct `/apex-exec` (`Hydrogen LOW`/`MEDIUM`). Skip orchestrators. |
-| **T1** | `2 <= F <= 3`, `M == 1`, `R == 0` | On `Orchestrator (Neon)` or `Hydrogen MEDIUM`: `/apex-exec`. On `Hydrogen LOW`/Flash: `/apex-architect`. |
+| **T0** | `F == 1`, `<= 40` LOC, `R == 0` | Direct `/apex-exec` (`Gemini Helium (Medium)`). Skip orchestrators. |
+| **T1** | `2 <= F <= 3`, `M == 1`, `R == 0` | On `Orchestrator (Neon)` or `Gemini Helium (High)`: `/apex-exec`. On `Gemini Helium (Medium)`/Hydrogen: `/apex-architect`. |
 | **T2** | `R == 1` or `S >= 2` | `/agentspace-advisor` (`gemini-4-neon` `HIGH`; `gemini-4-carbon` `HIGH` if `>256k` or Neon dead-end) → `/apex-exec`. |
-| **T3** | `F >= 4` and `M >= 2` disjoint | `R == 0`: native `/swarm` (Hydrogen workers + Neon verifier) OR `/apex-orchestrate`. `R == 1`: lock interfaces via `/agentspace-advisor` → `/apex-orchestrate` (run from ordinary `Gemini 4 Neon`, not `Orchestrator (Neon)`). |
+| **T3** | `F >= 4` and `M >= 2` disjoint | `R == 0`: native `/swarm` (`Gemini Helium (High)` workers + `Gemini Neon (High)` verifier) OR `/apex-orchestrate`. `R == 1`: lock interfaces via `/agentspace-advisor` → `/apex-orchestrate` (`Gemini Helium (High)` Coordinator + pinned `Gemini Neon (High)` verifier). For `> 20` files, run Phase 0 (`/apex-architect`) to split into max-2-wave phases (fresh chat per phase). |
 
 ### Cache & Fidelity Guardrails
 1. **Verbatim Reads Only:** Never plan `R == 1` or multi-file work from prose summaries; read exact target lines + callers/schemas. Use a `research` scout only to return `path:start-end` locations on large repos.

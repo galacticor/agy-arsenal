@@ -17,6 +17,7 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
 - **Coordinator Mismatch Rule (Thin-Shell Sub-Coordinator Offload):** If the chat started on `Neon (Medium/High)` and Turn-1 triage confirms a well-specified T3 run (`R == 0` or frozen spec, expected `> 15` turns), write `spec.md` + `tasks/*.brief.json` in 1–2 turns, then delegate Phases 2–3 to one `TypeName: "self"` sub-coordinator (`Model: "Gemini Helium (High)"`, or `"Gemini Helium (XHigh)"` for `>= 3` coupled waves). The parent Neon chat sleeps at zero tokens until Phase 4 verification.
 - **`Orchestrator (Neon)` (standalone):** Use for `1–3` file or tightly coupled sequential tasks. Do **not** stack `/apex-orchestrate` inside `Orchestrator (Neon)` read-only plan mode.
 - **Native `/swarm`:** Use for simple `R == 0` parallel splits (assign **Gemini Helium (High)** workers + **Gemini Neon (High)** verifier with `OWNS / MUST_NOT_TOUCH / DONE`).
+- **Multi-Phase Rule (`> 20` files):** For tasks touching `> 20` files, run Phase 0 (`/apex-architect`) first to split work into a multi-phase plan capped at **max 2 waves per phase** (**Wave A:** contracts/core/security; **Wave B:** consumers/CLI/UI/docs), and start a **fresh chat per phase** instead of stacking `4+` waves in one long conversation.
 - **Cross-platform CLI note:** Run `orch_ctl.py` with `python` on Windows or `python3` on macOS/Linux (both accept `"$HOME/.gemini/config/skills/apex-orchestrate/scripts/orch_ctl.py"` with forward slashes).
 
 ---
@@ -32,9 +33,13 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
    ```json
    {"task_id": "t1", "model_tier": "helium_high", "owns": ["src/a.py"], "must_not_touch": ["src/b.py", "tests/conftest.py"], "invariants": ["preserve API signature"], "done_cmd": "pytest -q --tb=short tests/test_a.py", "allow_test_weakening": false, "max_retries": 1}
    ```
-4. **Workspace Topology:**
+4. **Workspace Topology & Pre-Flight Runner Check:**
    - Single worker or sequential chain: `Workspace: "inherit"` (zero merge overhead; works on dirty trees / non-Git dirs).
-   - `2–4` independent tasks with strictly disjoint `owns`/`must_not_touch`: `Workspace: "share"` (cap at **4 workers** per wave).
+   - `2–4` independent tasks with strictly disjoint `owns`/`must_not_touch`: `Workspace: "share"` (cap at **4 workers** per wave, **max 2 waves** per phase).
+   - Before spawning parallel `share` workers, verify every brief's `done_cmd` executable / `.venv` test runner exists:
+     ```bash
+     python "$HOME/.gemini/config/skills/apex-orchestrate/scripts/orch_ctl.py" preflight --run-id <slug>
+     ```
 
 ---
 
@@ -45,7 +50,7 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
    - **Downgrade (`helium_medium`):** `Model: "Gemini Helium (Medium)"` ONLY when `risk_tier == 0` AND mechanical `< 50` LOC work (docs, boilerplate, renames) with a deterministic `done_cmd`.
    - **Auto-Escalate (`helium_xhigh`):** `Model: "Gemini Helium (XHigh)"` with `[EFFORT: HIGH]` when a brief touches auth/security, schema/migrations, concurrency/async state, or `> 3` invariants (preserves shared prefix cache with sibling `Helium High` workers).
    - **Static-Prefix-First (`>= 4,096` tok):** Pass byte-identical frozen `.apex-orch/<slug>/spec.md` + shared interfaces FIRST and task-specific `brief.json` LAST so sibling workers share implicit prefix caches.
-   - **Structured Handoff & Context Diet:** Each worker finalizes via one guarded `orch_ctl.py worker-finish` call (runs `done_cmd <= 180s`, commits `owns` on `apex/<slug>/<task_id>` when `share`, writes `.apex-orch/<slug>/tasks/<task_id>.result.json`) and returns a `<= 200`-token structured summary only (never raw diffs or tracebacks).
+   - **Thin Coordinator & Context Diet (`< 25k` Coordinator budget):** Each worker finalizes via one guarded `orch_ctl.py worker-finish` call (runs `done_cmd <= 180s`, commits `owns` on `apex/<slug>/<task_id>` when `share`, writes full details to `.apex-orch/<slug>/tasks/<task_id>.result.json`) and returns a `<= 8`-line (`<= 200`-token) summary only (never raw diffs or tracebacks) to preserve high prefix-cache hit rates.
    - **Phase-Batching:** Complete all Phase 2 workers before switching back to Coordinator/Verifier.
 2. **Keepalive & Stall Watchdog:**
    - **Helium Coordinators & Thin Neon Coordinators (`< 50k` tok):** Disable keepalive timers; arm a single stall watchdog `schedule(DurationSeconds=300, TimerCondition="any", Prompt="[WATCHDOG] Check stalled workers")` and end turn (reactive wakeup handles completion).
@@ -81,12 +86,12 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
    - **End-of-Run Cadence:** Run `orch_ctl.py execute` (deterministic gate) per wave, but defer Phase 4 verification to **final integration** unless Wave N mutates shared contracts consumed by Wave N+1.
    - **Mandatory (`verifier_required == true`):** Triggered automatically by `orch_ctl.py execute` when `risk_tier != 0`, `repair_rounds > 0`, total diff churn `> 300` LOC, binary/auth/security/schema/migration/CI paths are touched, or test assertions/skip markers regress.
    - **Skippable (`verifier_required == false`):** Proceed directly to Step 3 (`kill_all` + `cleanup`), saving a full Frontier audit turn.
-   - **Context Firewall:** Pass **only** `.apex-orch/<slug>/{spec.md,combined.diff,gate.log}` + `tasks/*.brief.json` (zero worker chat or coordinator rationale).
+   - **Context Firewall & Slim Diffs:** `orch_ctl.py execute` automatically excludes generated/lock/graph blobs (`graphify-out/`, `*/dist/`, `*.generated.ts`, `package-lock.json`, `uv.lock`) from `combined.diff` while keeping them in `diff_stat`. Pass **only** `.apex-orch/<slug>/{spec.md,combined.diff,gate.log}` + `tasks/*.brief.json` (zero worker chat or coordinator rationale). On Cycle-2 re-verification, pass `.apex-orch/<slug>/patch.diff` instead of `combined.diff`.
    - **Pinned Model Heterogeneity (Uncoupled from Coordinator):**
      - Always invoke `apex-verifier` with **`Model: "Gemini Neon (High)"`** (do **not** rely on `Model: "inherit"`, so Helium or Neon-Medium Coordinators still get full `Neon High` verification and never self-verify).
      - Fallback only if `Gemini Neon (High)` is unavailable in `invoke_subagent`: escalate to `/agentspace-advisor` (`gemini-4-neon` `HIGH`, fresh `session_tag`).
    - Verifier returns strict verdict JSON matching `references/subagent-contracts.md` (`NEEDS_CHANGES` strictly on `severity: "high"` blockers; `medium` hygiene nits go to `advisories[]`) and Coordinator persists it to `.apex-orch/<slug>/verdict.json`.
-2. **Capped Verifier Repair (`<= 1` cycle):** If `verdict == "NEEDS_CHANGES"`, run `orch_ctl.py record --run-id <slug> --kind verifier_cycle` (if exit `2`, STOP and escalate). Otherwise route `severity: "high"` blockers through one `Workspace: "inherit"` implementer escalated to **`Model: "Gemini Neon (Medium)"`** (or **`Model: "Gemini Helium (XHigh)"`**), re-run Phase 3 gate, and re-verify.
+2. **Capped Verifier Repair (`<= 1` cycle):** If `verdict == "NEEDS_CHANGES"`, run `orch_ctl.py record --run-id <slug> --kind verifier_cycle` (snapshots the pre-repair tree for delta diffs; if exit `2`, STOP and escalate). Otherwise route `severity: "high"` blockers through one `Workspace: "inherit"` implementer escalated to **`Model: "Gemini Neon (Medium)"`** (or **`Model: "Gemini Helium (XHigh)"`**), re-run Phase 3 gate with `--patch-diff` (`orch_ctl.py execute --run-id <slug> --patch-diff -- <command...>`), and re-verify against `.apex-orch/<slug>/patch.diff`.
 3. **Cleanup:** Call `manage_subagents(Action="kill_all")` and run:
    ```bash
    python "$HOME/.gemini/config/skills/apex-orchestrate/scripts/orch_ctl.py" cleanup --run-id <slug>

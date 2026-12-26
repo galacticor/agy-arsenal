@@ -21,15 +21,28 @@ SENSITIVE_PATH_RE = re.compile(
 TEST_FILE_RE = re.compile(r"(?:^|/)(?:tests?/|test_[^/]+|[^/]+_test\.|[^/]+\.(?:test|spec)\.)", re.IGNORECASE)
 ASSERT_RE = re.compile(r"\b(?:assert|pytest\.raises|expect\s*\(|\.should\b)")
 SKIP_ADD_RE = re.compile(r"\b(?:pytest\.mark\.skip|pytest\.skip\s*\(|unittest\.skip|xfail|\.skip\s*\()")
+DIFF_EXCLUDE_PATHSPECS = [
+    ":(exclude,glob)graphify-out/**",
+    ":(exclude,glob)**/graphify-out/**",
+    ":(exclude,glob)dist/**",
+    ":(exclude,glob)**/dist/**",
+    ":(exclude,glob)*.generated.ts",
+    ":(exclude,glob)**/*.generated.ts",
+    ":(exclude,glob)package-lock.json",
+    ":(exclude,glob)**/package-lock.json",
+    ":(exclude,glob)uv.lock",
+    ":(exclude,glob)**/uv.lock",
+]
 
 
-def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+def _run_git(cwd: Path, args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
         cwd=str(cwd),
         text=True,
         capture_output=True,
         shell=False,
+        env=env,
     )
 
 
@@ -297,7 +310,110 @@ def _load_briefs(sdir: Path) -> list[dict]:
     return briefs
 
 
-def _run_gate(root: Path, is_git: bool, sdir: Path, state: dict, raw_cmd: list[str]) -> tuple[int, dict, str]:
+def _snapshot_worktree_tree(root: Path, sdir: Path) -> str:
+    """Capture a read-only Git tree SHA of the current worktree without mutating .git/index."""
+    tmp_idx = sdir / ".tmp_snapshot.index"
+    if tmp_idx.exists():
+        tmp_idx.unlink()
+    env = dict(os.environ)
+    env["GIT_INDEX_FILE"] = str(tmp_idx)
+    try:
+        rt = _run_git(root, ["read-tree", "HEAD"], env=env)
+        if rt.returncode != 0:
+            return ""
+        dirty = _dirty_paths(root)
+        if dirty:
+            _run_git(root, ["add", "-A", "--", *dirty], env=env)
+        wt = _run_git(root, ["write-tree"], env=env)
+        return wt.stdout.strip() if wt.returncode == 0 else ""
+    finally:
+        if tmp_idx.exists():
+            tmp_idx.unlink()
+
+
+def _detect_venv_bins(work_root: Path, common_root: Path) -> list[Path]:
+    bins: list[Path] = []
+    for base in dict.fromkeys([work_root, common_root]):
+        for vdir in (".venv", "venv"):
+            for sub in ("Scripts", "bin"):
+                cand = base / vdir / sub
+                if cand.is_dir():
+                    bins.append(cand)
+    return bins
+
+
+def _check_cmd_executable(cmd_str: str, work_root: Path, venv_bins: list[Path]) -> dict:
+    raw = shlex.split(cmd_str, posix=(os.name != "nt"))
+    if os.name == "nt":
+        raw = [t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in ('"', "'") else t for t in raw]
+    if not raw:
+        return {"ok": False, "executable": "", "reason": "empty_command"}
+    exe = raw[0]
+    p = Path(exe)
+    if p.is_file():
+        return {"ok": True, "executable": exe, "resolved": str(p.resolve())}
+    rel_p = work_root / exe
+    if rel_p.is_file():
+        return {"ok": True, "executable": exe, "resolved": str(rel_p.resolve())}
+    found = shutil.which(exe)
+    if found:
+        return {"ok": True, "executable": exe, "resolved": found}
+    for vbin in venv_bins:
+        vfound = shutil.which(exe, path=str(vbin))
+        if vfound:
+            return {
+                "ok": False,
+                "executable": exe,
+                "reason": "not_on_path_found_in_venv",
+                "suggested_executable": vfound,
+            }
+    return {"ok": False, "executable": exe, "reason": "executable_not_found"}
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    _, work_root, common_root = _repo_roots(Path.cwd())
+    sdir = _resolve_state_dir(work_root, common_root, args.run_id)
+    briefs = _load_briefs(sdir)
+    venv_bins = _detect_venv_bins(work_root, common_root)
+
+    checked: list[dict] = []
+    missing: list[dict] = []
+
+    for brief in briefs:
+        tid = str(brief.get("task_id", ""))
+        done_cmd = str(brief.get("done_cmd", "")).strip()
+        res = _check_cmd_executable(done_cmd, work_root, venv_bins)
+        entry = {"task_id": tid, "cmd": done_cmd, **res}
+        checked.append(entry)
+        if not res["ok"]:
+            missing.append(entry)
+
+    if args.gate_cmd:
+        gate_cmd = args.gate_cmd.strip()
+        res = _check_cmd_executable(gate_cmd, work_root, venv_bins)
+        entry = {"task_id": "__gate__", "cmd": gate_cmd, **res}
+        checked.append(entry)
+        if not res["ok"]:
+            missing.append(entry)
+
+    out = {
+        "status": "preflight_failed" if missing else "ok",
+        "briefs_checked": len(briefs),
+        "venv_bins": [str(b) for b in venv_bins],
+        "missing": missing,
+    }
+    print(json.dumps(out))
+    return 1 if missing else 0
+
+
+def _run_gate(
+    root: Path,
+    is_git: bool,
+    sdir: Path,
+    state: dict,
+    raw_cmd: list[str],
+    patch_diff: bool = False,
+) -> tuple[int, dict, str]:
     sdir.mkdir(parents=True, exist_ok=True)
     cmd = raw_cmd[1:] if raw_cmd and raw_cmd[0] == "--" else list(raw_cmd)
     if not cmd:
@@ -325,6 +441,10 @@ def _run_gate(root: Path, is_git: bool, sdir: Path, state: dict, raw_cmd: list[s
     diff_stat = ""
     diff_text = ""
     diff_path = sdir / "combined.diff"
+    patch_diff_path_rel = ""
+    pre_repair_tree = str(state.get("pre_repair_tree", "")).strip()
+    want_patch = patch_diff or (bool(pre_repair_tree) and int(state.get("verifier_cycles", 0)) > 0)
+
     if is_git:
         all_owned: list[str] = []
         for brief in _load_briefs(sdir):
@@ -337,9 +457,16 @@ def _run_gate(root: Path, is_git: bool, sdir: Path, state: dict, raw_cmd: list[s
                 _run_git(root, ["add", "-N", "--", *untracked_owned])
         stat_res = _run_git(root, ["diff", "--stat", "HEAD"])
         diff_stat = stat_res.stdout.strip()
-        diff_res = _run_git(root, ["diff", "HEAD"])
+        diff_res = _run_git(root, ["diff", "HEAD", "--", ".", *DIFF_EXCLUDE_PATHSPECS])
         diff_text = diff_res.stdout or ""
         diff_path.write_text(diff_text, encoding="utf-8")
+
+        if want_patch:
+            patch_base = pre_repair_tree or "HEAD"
+            patch_res = _run_git(root, ["diff", patch_base, "--", ".", *DIFF_EXCLUDE_PATHSPECS])
+            patch_text = patch_res.stdout or ""
+            (sdir / "patch.diff").write_text(patch_text, encoding="utf-8")
+            patch_diff_path_rel = f".apex-orch/{state.get('run_id', sdir.name)}/patch.diff"
     else:
         diff_path.write_text("", encoding="utf-8")
 
@@ -360,6 +487,8 @@ def _run_gate(root: Path, is_git: bool, sdir: Path, state: dict, raw_cmd: list[s
         "max_repair_rounds": state.get("max_repair_rounds", 2),
         "tail": tail,
     }
+    if patch_diff_path_rel:
+        out["patch_diff_path"] = patch_diff_path_rel
     if len(json.dumps(out)) > 2500:
         out["tail"] = out["tail"][-800:]
     return rc, out, diff_text
@@ -371,7 +500,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     state = _load_state(sdir)
     if not state:
         state = {"run_id": args.run_id}
-    rc, out, _ = _run_gate(work_root, is_git, sdir, state, args.cmd)
+    rc, out, _ = _run_gate(work_root, is_git, sdir, state, args.cmd, patch_diff=args.patch_diff)
     print(json.dumps(out))
     return rc
 
@@ -662,7 +791,9 @@ def cmd_execute(args: argparse.Namespace) -> int:
             return code
         integrated_now.append(tid)
 
-    gate_rc, gate_out, diff_text = _run_gate(work_root, is_git, sdir, state, cmd)
+    gate_rc, gate_out, diff_text = _run_gate(
+        work_root, is_git, sdir, state, cmd, patch_diff=args.patch_diff
+    )
     if gate_rc != 0:
         gate_out["status"] = "gate_failed"
         gate_out["phase"] = "3"
@@ -684,12 +815,14 @@ def cmd_execute(args: argparse.Namespace) -> int:
         "verifier_reasons": reasons,
         "next_action": "run_apex_verifier" if verifier_required else "kill_all_and_cleanup",
     }
+    if "patch_diff_path" in gate_out:
+        out["patch_diff_path"] = gate_out["patch_diff_path"]
     print(json.dumps(out))
     return 0
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    _, work_root, common_root = _repo_roots(Path.cwd())
+    is_git, work_root, common_root = _repo_roots(Path.cwd())
     sdir = _resolve_state_dir(work_root, common_root, args.run_id)
     state = _load_state(sdir)
     if not state:
@@ -713,6 +846,10 @@ def cmd_record(args: argparse.Namespace) -> int:
         count = int(state.get("verifier_cycles", 0)) + 1
         state["verifier_cycles"] = count
         limit = int(state.get("max_verifier_cycles", 1))
+        if count <= limit and is_git:
+            snap_tree = _snapshot_worktree_tree(work_root, sdir)
+            if snap_tree:
+                state["pre_repair_tree"] = snap_tree
     else:
         print(json.dumps({"status": "error", "message": f"Unknown kind: {kind}"}))
         return 1
@@ -783,8 +920,13 @@ def main() -> int:
     p_int.add_argument("--owned", required=True)
     p_int.add_argument("--must-not-touch", default="")
 
+    p_pre = sub.add_parser("preflight")
+    p_pre.add_argument("--run-id", required=True)
+    p_pre.add_argument("--gate-cmd", default="")
+
     p_gate = sub.add_parser("gate")
     p_gate.add_argument("--run-id", required=True)
+    p_gate.add_argument("--patch-diff", action="store_true")
     p_gate.add_argument("cmd", nargs=argparse.REMAINDER)
 
     p_wf = sub.add_parser("worker-finish")
@@ -796,6 +938,7 @@ def main() -> int:
 
     p_exec = sub.add_parser("execute")
     p_exec.add_argument("--run-id", required=True)
+    p_exec.add_argument("--patch-diff", action="store_true")
     p_exec.add_argument("cmd", nargs=argparse.REMAINDER)
 
     p_rec = sub.add_parser("record")
@@ -810,6 +953,7 @@ def main() -> int:
     args = parser.parse_args()
     dispatch = {
         "init": cmd_init,
+        "preflight": cmd_preflight,
         "integrate": cmd_integrate,
         "gate": cmd_gate,
         "worker-finish": cmd_worker_finish,

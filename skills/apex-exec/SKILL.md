@@ -1,8 +1,8 @@
 ---
 name: apex-exec
 description: >-
-  Tactical execution engine (`/apex-exec`) for worker-tier models (Hydrogen /
-  Flash) or quota-saving `apex-tactical-worker` subagent offload from a
+  Tactical execution engine (`/apex-exec`) for fast worker-tier models (Helium /
+  Hydrogen) or quota-saving `apex-tactical-worker` subagent offload from a
   Frontier Coordinator (Neon / Carbon). Enforces causal tracing, H1/H2
   debugging, invariants, parallel batching, Office/UI QA, and circuit-breaker
   escalation to `/agentspace-advisor`.
@@ -16,7 +16,7 @@ Use `/apex-exec` for direct coding, debugging, test repair, and `.pptx`/`.docx`/
 
 ## Mode A: Frontier Parent (Neon / Carbon) — Subagent Offload
 
-Save frontier quota by offloading execution loops to `apex-tactical-worker` (`Model: "flash"`):
+Save frontier quota by offloading execution loops to `apex-tactical-worker` (`Model: "Gemini Helium (High)"`, or `"Gemini Helium (Medium)"` for `R == 0` mechanical edits):
 
 1. **Skip multi-turn edits or Office builds inside the frontier parent.**
 2. **Turn-0 Schema Lock:** If `apex-tactical-worker` is not yet registered, call `define_subagent` **before** any parent `read_file`/`grep_search`:
@@ -36,14 +36,14 @@ Save frontier quota by offloading execution loops to `apex-tactical-worker` (`Mo
    - `R == 0`, `F <= 2`: Keep parent zero-read (`<8k` context); pass target paths and criteria to the worker.
    - `R == 1` or `F >= 3`: Do **not** blind-offload—switch to `/apex-architect` (or `/agentspace-advisor`) to lock line-level invariants first.
 4. **Dispatch (`invoke_subagent`):**
-   - `TypeName`: `"apex-tactical-worker"`, `Role`: `"Apex Workhorse Executor"`, `Model`: `"flash"`
-   - Prefix prompt with `[EFFORT: LOW]` (mechanical), `[EFFORT: MEDIUM]` (`R == 0`, `F <= 2`), or `[EFFORT: HIGH]` (debugging/repair), plus explicit `OWNS` / `MUST_NOT_TOUCH` and verification command.
+   - `TypeName`: `"apex-tactical-worker"`, `Role`: `"Apex Workhorse Executor"`, `Model`: `"Gemini Helium (High)"` (or `"Gemini Helium (Medium)"` for mechanical `R == 0`, `F <= 2` edits)
+   - Prefix prompt with `[EFFORT: MEDIUM]` (`R == 0`, `F <= 2`) or `[EFFORT: HIGH]` (debugging/repair/standard features), plus explicit `OWNS` / `MUST_NOT_TOUCH` and verification command. Require a `<= 8`-line summary on completion.
    - For `F >= 2`, instruct worker to run targeted checks (`<180s`), then the full regression suite redirected to `.apex-orch/exec_gate.log`.
 5. **Await completion**, then present verified results—or route `[BLOCKED_ESCALATE_ADVISOR]` to `/agentspace-advisor` (`gemini-4-neon` `HIGH`; `gemini-4-carbon` `HIGH` if `>= 4` coupled modules or post-Neon dead-end).
 
 ---
 
-## Mode B: Worker-Tier Session (Hydrogen / Flash / `Orchestrator (Neon)` Executor)
+## Mode B: Worker-Tier Session (Helium / Hydrogen / `Orchestrator (Neon)` Executor)
 
 Execute directly in-session following all 6 gates:
 

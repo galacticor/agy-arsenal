@@ -134,3 +134,90 @@ def test_gate_caps_stdout(tmp_path: Path) -> None:
     assert data["repair_rounds"] == 0
     assert data["max_repair_rounds"] == 2
     assert (repo / ".apex-orch" / "r3" / "gate.log").is_file()
+
+
+def test_combined_diff_excludes_generated_blobs_and_patch_diff_captures_cycle2_delta(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    (repo / "graphify-out").mkdir()
+    (repo / "graphify-out" / "graph.json").write_text('{"v": 1}\n', encoding="utf-8")
+    (repo / "web" / "dist").mkdir(parents=True)
+    (repo / "web" / "dist" / "bundle.js").write_text("console.log(1);\n", encoding="utf-8")
+    (repo / "src" / "api.generated.ts").write_text("export const a = 1;\n", encoding="utf-8")
+    (repo / "package-lock.json").write_text('{"lockfileVersion": 3}\n', encoding="utf-8")
+    (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add blobs")
+
+    _run_ctl(repo, "init", "--run-id", "r_diff", "--spec-text", "slim diff")
+
+    # Wave 1 edits: real code + generated/lock blobs
+    (repo / "src" / "app.py").write_text("x = 100\n", encoding="utf-8")
+    (repo / "graphify-out" / "graph.json").write_text('{"v": 2}\n', encoding="utf-8")
+    (repo / "web" / "dist" / "bundle.js").write_text("console.log(2);\n", encoding="utf-8")
+    (repo / "src" / "api.generated.ts").write_text("export const a = 2;\n", encoding="utf-8")
+    (repo / "package-lock.json").write_text('{"lockfileVersion": 4}\n', encoding="utf-8")
+    (repo / "uv.lock").write_text("version = 2\n", encoding="utf-8")
+
+    g1 = _run_ctl(repo, "gate", "--run-id", "r_diff", "--", sys.executable, "-c", "print('ok')")
+    assert g1.returncode == 0
+    g1_data = json.loads(g1.stdout)
+    # diff_stat still includes blobs
+    assert "package-lock.json" in g1_data["diff_stat"]
+    assert "uv.lock" in g1_data["diff_stat"]
+    # combined.diff excludes all 5 blob patterns but keeps src/app.py
+    combined = (repo / ".apex-orch" / "r_diff" / "combined.diff").read_text(encoding="utf-8")
+    assert "src/app.py" in combined
+    for excluded in ("graphify-out/graph.json", "web/dist/bundle.js", "api.generated.ts", "package-lock.json", "uv.lock"):
+        assert excluded not in combined
+
+    # Cycle-2 verifier repair snapshot + --patch-diff
+    rec = _run_ctl(repo, "record", "--run-id", "r_diff", "--kind", "verifier_cycle")
+    assert rec.returncode == 0
+    # Repair touches only other.py (and another blob)
+    (repo / "other.py").write_text("y = 777\n", encoding="utf-8")
+    (repo / "uv.lock").write_text("version = 3\n", encoding="utf-8")
+
+    g2 = _run_ctl(repo, "gate", "--run-id", "r_diff", "--patch-diff", "--", sys.executable, "-c", "print('ok2')")
+    assert g2.returncode == 0
+    g2_data = json.loads(g2.stdout)
+    assert g2_data["patch_diff_path"] == ".apex-orch/r_diff/patch.diff"
+    patch = (repo / ".apex-orch" / "r_diff" / "patch.diff").read_text(encoding="utf-8")
+    assert "other.py" in patch
+    assert "y = 777" in patch
+    assert "src/app.py" not in patch
+    assert "uv.lock" not in patch
+
+
+def test_preflight_checks_done_cmds_and_detects_venv(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _run_ctl(repo, "init", "--run-id", "r_pre", "--spec-text", "preflight")
+    tdir = repo / ".apex-orch" / "r_pre" / "tasks"
+
+    # Valid executable (current python)
+    (tdir / "t1.brief.json").write_text(
+        json.dumps({"task_id": "t1", "owns": ["src/app.py"], "done_cmd": f'"{sys.executable}" -c "pass"'}),
+        encoding="utf-8",
+    )
+    ok_res = _run_ctl(repo, "preflight", "--run-id", "r_pre")
+    assert ok_res.returncode == 0
+    assert json.loads(ok_res.stdout)["status"] == "ok"
+
+    # Missing executable + fake .venv binary detection
+    venv_bin = repo / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
+    venv_bin.mkdir(parents=True)
+    fake_runner = venv_bin / ("fake_apex_runner.exe" if sys.platform == "win32" else "fake_apex_runner")
+    fake_runner.write_text("#!/bin/sh\n", encoding="utf-8")
+    if sys.platform != "win32":
+        fake_runner.chmod(0o755)
+
+    (tdir / "t2.brief.json").write_text(
+        json.dumps({"task_id": "t2", "owns": ["other.py"], "done_cmd": "fake_apex_runner -q"}),
+        encoding="utf-8",
+    )
+    bad_res = _run_ctl(repo, "preflight", "--run-id", "r_pre")
+    assert bad_res.returncode == 1
+    bad_data = json.loads(bad_res.stdout)
+    assert bad_data["status"] == "preflight_failed"
+    assert bad_data["missing"][0]["task_id"] == "t2"
+    assert bad_data["missing"][0]["reason"] == "not_on_path_found_in_venv"
+    assert "fake_apex_runner" in bad_data["missing"][0]["suggested_executable"]
