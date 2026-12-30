@@ -29,7 +29,7 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
    python "$HOME/.gemini/config/skills/apex-orchestrate/scripts/orch_ctl.py" init --run-id <slug> --risk-tier <0|1> --spec-text "<goal>"
    ```
 2. **Turn-0 Subagent Lock:** Read `references/subagent-contracts.md` (next to this file) and call `define_subagent` for `apex-implementer` and `apex-verifier` **before** bulk repo reads so tool-header updates never invalidate cached context.
-3. **Interfaces & Machine Briefs:** For `R == 1` or coupled modules, consult `/agentspace-advisor` (`gemini-4-neon` `HIGH`; `gemini-4-carbon` `HIGH` only for `>256k`) upfront. Lock shared interfaces/invariants in `.apex-orch/<slug>/spec.md`, and write `.apex-orch/<slug>/tasks/<task_id>.brief.json` per worker:
+3. **Interfaces & Machine Briefs:** For `R == 1` or coupled modules, consult `/agentspace-advisor` (`gemini-4-neon` `HIGH`; `gemini-4-carbon` `HIGH` only for `>256k`) upfront. When invoked via CLI (`agentspace_cli.py --advise`), keep RPC `--timeout 600` (header buffering routinely takes `80s–300s+`, no timeout retries, pre-saved `session=<id>` logged to stderr immediately) while setting `NotificationTimeoutSeconds=225` (Warm Neon `>= 50k` tok to keep the 5-min implicit KV cache warm) or `300` (Helium / Thin Neon `< 50k` tok stall check). On timeout/cancel, recover via `agentspace_get_session(session_id="<id>")` before retrying with `--new-session`. Lock shared interfaces/invariants in `.apex-orch/<slug>/spec.md`, and write `.apex-orch/<slug>/tasks/<task_id>.brief.json` per worker:
    ```json
    {"task_id": "t1", "model_tier": "helium_high", "owns": ["src/a.py"], "must_not_touch": ["src/b.py", "tests/conftest.py"], "invariants": ["preserve API signature"], "done_cmd": "pytest -q --tb=short tests/test_a.py", "allow_test_weakening": false, "max_retries": 1}
    ```
@@ -54,7 +54,7 @@ Use `/apex-orchestrate` **only for T3 tasks (`F >= 4` touched files AND `M >= 2`
    - **Phase-Batching:** Complete all Phase 2 workers before switching back to Coordinator/Verifier.
 2. **Keepalive & Stall Watchdog:**
    - **Helium Coordinators & Thin Neon Coordinators (`< 50k` tok):** Disable keepalive timers; arm a single stall watchdog `schedule(DurationSeconds=300, TimerCondition="any", Prompt="[WATCHDOG] Check stalled workers")` and end turn (reactive wakeup handles completion).
-   - **Warm Neon Coordinator (`>= 50k` tok):** Arm `schedule(DurationSeconds=225, TimerCondition="any", Prompt="[KEEPALIVE 1/2] Re-arm 225s ONLY; zero status tools")` → on 1/2 wakeup immediately re-arm `[KEEPALIVE 2/2]` with `< 15` tokens → on 2/2 wakeup call `manage_subagents(Action="list")` once, then park reactively (stop timers).
+   - **Warm Neon Coordinator (`>= 50k` tok):** Arm `schedule(DurationSeconds=225, TimerCondition="any", Prompt="[KEEPALIVE 1/2] Re-arm 225s ONLY; zero status tools")` → on 1/2 wakeup immediately re-arm `[KEEPALIVE 2/2]` with `< 15` tokens → on 2/2 wakeup call `manage_subagents(Action="list")` once, then park reactively (stop timers). For background `run_command` calls (e.g., `agentspace_cli.py --advise --timeout 600`), prefer `NotificationTimeoutSeconds=225` instead of a redundant `schedule` timer so the coordinator wakes before the 5-min (`300s`) KV-cache TTL without cancelling the RPC.
 3. **Lifecycle Rule:** Never `kill` a `Workspace: "share"` subagent until Phase 2.5 `integrate` succeeds (killing destroys its worktree).
 
 ---
